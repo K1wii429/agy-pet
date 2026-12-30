@@ -1,0 +1,12 @@
+{
+  "name": "agy-pet",
+  "displayName": "agy-pet",
+  "version": "1.0.0",
+  "description": "Minimal desktop pet plugin for Google Antigravity with live task tracking, Gemini quota rings, and Petdex open-source gallery support.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "帮我把这个 Petdex 形象做成桌宠并立刻切换",
+    "从 Petdex 图库搜一个像素猫形象并应用到桌宠",
+    "查看当前桌宠运行状态或打开 Petdex 外观图库"
+  ]
+}

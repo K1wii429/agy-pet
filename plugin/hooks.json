@@ -1,0 +1,44 @@
+{
+  "agy-pet": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./scripts/petlite-hook.cjs SessionStart",
+        "timeout": 2
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/petlite-hook.cjs PreInvocation",
+        "timeout": 2
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/petlite-hook.cjs PostInvocation",
+        "timeout": 2
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/petlite-hook.cjs PostToolUse",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/petlite-hook.cjs Stop",
+        "timeout": 2
+      }
+    ]
+  }
+}

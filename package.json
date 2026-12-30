@@ -1,0 +1,13 @@
+{
+  "name": "agy-pet",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Minimal desktop pet plugin for Google Antigravity on Windows with Petdex open-source gallery support",
+  "scripts": {
+    "postinstall": "npm --prefix app install",
+    "dev": "npm --prefix app run dev",
+    "build": "npm --prefix app run build",
+    "typecheck": "npm --prefix app run typecheck"
+  }
+}
