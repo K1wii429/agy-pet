@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   FolderOpen,
   Loader2,
   RefreshCw,
@@ -122,6 +123,12 @@ export function GalleryPicker() {
     await window.petlite?.deletePet(slug);
   };
 
+  const handleOpenExternal = (url: string) => {
+    void window.petlite?.openExternal(url);
+  };
+
+  const petWebUrl = (slug: string) => `https://petdex.dev/pets/${encodeURIComponent(slug)}`;
+
   return (
     <div className="flex h-full w-full flex-col bg-[#0F1117] text-slate-100">
       {/* Header */}
@@ -141,6 +148,15 @@ export function GalleryPicker() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleOpenExternal('https://petdex.dev/')}
+            title="在浏览器中打开 petdex.dev 网页版"
+            className="flex items-center gap-1.5 rounded-lg border border-indigo-400/30 bg-indigo-500/15 px-2.5 py-1.5 text-xs text-indigo-200 transition hover:bg-indigo-500/25"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            前往网页版
+          </button>
           <button
             type="button"
             onClick={() => window.petlite?.openPetsFolder()}
@@ -336,23 +352,43 @@ export function GalleryPicker() {
                   key={item.slug}
                   onMouseEnter={() => setHoveredSlug(item.slug)}
                   onMouseLeave={() => setHoveredSlug(null)}
-                  className={`flex flex-col items-center rounded-xl border p-3 transition ${
+                  className={`group relative flex flex-col items-center rounded-xl border p-3 transition ${
                     isActive
                       ? 'border-emerald-400/60 bg-emerald-500/10'
                       : 'border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.06]'
                   }`}
                 >
-                  <PetdexSprite
-                    spritesheetUrl={item.spritesheetUrl}
-                    state="idle"
-                    width={96}
-                    height={104}
-                    animate={hoveredSlug === item.slug}
-                  />
+                  <button
+                    type="button"
+                    onClick={() => handleOpenExternal(petWebUrl(item.slug))}
+                    title="在浏览器中打开网页预览"
+                    className="absolute right-2 top-2 rounded-md border border-white/10 bg-slate-900/70 p-1 text-slate-400 opacity-70 transition hover:border-indigo-400/50 hover:text-indigo-200 hover:opacity-100"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenExternal(petWebUrl(item.slug))}
+                    title="点击在浏览器中打开 Petdex 网页预览"
+                    className="flex flex-col items-center rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-400/60"
+                  >
+                    <PetdexSprite
+                      spritesheetUrl={item.spritesheetUrl}
+                      state="idle"
+                      width={96}
+                      height={104}
+                      animate={hoveredSlug === item.slug}
+                    />
+                  </button>
                   <div className="mt-2 w-full text-center">
-                    <div className="truncate text-xs font-medium text-white" title={item.displayName}>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenExternal(petWebUrl(item.slug))}
+                      title={`在浏览器中预览 ${item.displayName}`}
+                      className="max-w-full truncate text-xs font-medium text-white hover:text-indigo-300 hover:underline"
+                    >
                       {item.displayName}
-                    </div>
+                    </button>
                     <div className="truncate text-[10px] text-slate-400">
                       {item.submittedBy ? `@${item.submittedBy}` : item.slug}
                     </div>

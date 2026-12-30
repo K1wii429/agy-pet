@@ -5,6 +5,7 @@ import {
   ipcMain,
   protocol,
   screen,
+  shell,
   type MenuItemConstructorOptions
 } from 'electron';
 import { StatusAggregator } from '@core/status-aggregator';
@@ -20,6 +21,7 @@ import { AntigravityTaskCollector } from './ingest/task-collector';
 import { PetdexManager } from './petdex/manager';
 import { focusAntigravityWindow } from './platform/focus';
 import { FullscreenMonitor } from './platform/fullscreen';
+import { applyHiddenFromTaskbar } from './platform/taskbar';
 import { createLocalQuotaReader } from './quota/local';
 import { SettingsStore } from './settings';
 import { createAppTray, type TrayController } from './tray';
@@ -148,6 +150,12 @@ function openGalleryWindow(): void {
     return;
   }
   galleryWindow = createGalleryWindow();
+  void applyHiddenFromTaskbar(galleryWindow);
+  galleryWindow.on('show', () => {
+    if (galleryWindow && !galleryWindow.isDestroyed()) {
+      void applyHiddenFromTaskbar(galleryWindow);
+    }
+  });
   galleryWindow.on('closed', () => {
     galleryWindow = null;
   });
@@ -429,6 +437,19 @@ function registerIpc(): void {
     return { ok: true };
   });
 
+  ipcMain.handle('petlite:open-external', async (_e, rawUrl: string) => {
+    try {
+      const parsed = new URL(String(rawUrl));
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        return { ok: false };
+      }
+      await shell.openExternal(parsed.toString());
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  });
+
   ipcMain.handle('petlite:open-gallery', () => {
     openGalleryWindow();
     return { ok: true };
@@ -480,7 +501,6 @@ if (!gotLock || process.argv.includes('--antigravity-auto-quit')) {
       return;
     }
     setPetVisibility(true);
-    petWindow?.focus();
   });
 
   app.whenReady().then(async () => {
@@ -543,12 +563,20 @@ if (!gotLock || process.argv.includes('--antigravity-auto-quit')) {
         !window.isDestroyed() &&
         !window.isVisible()
       ) {
+        window.setSkipTaskbar(true);
         window.showInactive();
       }
     };
+    window.on('show', () => {
+      if (!window.isDestroyed()) {
+        void applyHiddenFromTaskbar(window);
+      }
+    });
     window.once('ready-to-show', () => {
       petReadyToShow = true;
-      showPetWhenReady();
+      void applyHiddenFromTaskbar(window).finally(() => {
+        showPetWhenReady();
+      });
     });
 
     const handleDisplayChange = () => {

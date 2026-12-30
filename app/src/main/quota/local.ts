@@ -27,9 +27,24 @@ interface Listener {
 
 interface HubDiscovery {
   pid: number;
+  priority: number;
+  mtimeMs: number;
   httpsPort?: number;
   httpPort?: number;
   csrfToken: string;
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function isValidPort(port: unknown): port is number {
+  return typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535;
 }
 
 interface WindowsProcess {
@@ -90,15 +105,23 @@ function listenersFor(table: string, pid: number): Listener[] {
 
 async function readHubs(): Promise<HubDiscovery[]> {
   const hubs: HubDiscovery[] = [];
-  for (const source of ['antigravity', 'antigravity-cli', 'antigravity-ide']) {
-    const dir = path.join(os.homedir(), '.gemini', source, 'daemon');
+  const sources = [
+    { name: 'antigravity', priority: 0 },
+    { name: 'antigravity-cli', priority: 1 },
+    { name: 'antigravity-ide', priority: 2 }
+  ] as const;
+  for (const source of sources) {
+    const dir = path.join(os.homedir(), '.gemini', source.name, 'daemon');
     const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (!entry.isFile() || !/^hub_\d+\.json$/.test(entry.name)) continue;
+      const filePath = path.join(dir, entry.name);
       try {
-        const hub = JSON.parse(
-          await fs.readFile(path.join(dir, entry.name), 'utf8')
-        ) as Partial<HubDiscovery>;
+        const [stat, content] = await Promise.all([
+          fs.stat(filePath),
+          fs.readFile(filePath, 'utf8')
+        ]);
+        const hub = JSON.parse(content) as Partial<HubDiscovery>;
         if (
           typeof hub.pid === 'number' &&
           Number.isSafeInteger(hub.pid) &&
@@ -108,6 +131,8 @@ async function readHubs(): Promise<HubDiscovery[]> {
         ) {
           hubs.push({
             pid: hub.pid,
+            priority: source.priority,
+            mtimeMs: stat.mtimeMs,
             httpsPort: hub.httpsPort,
             httpPort: hub.httpPort,
             csrfToken: hub.csrfToken
@@ -118,7 +143,18 @@ async function readHubs(): Promise<HubDiscovery[]> {
       }
     }
   }
-  return hubs;
+  return hubs.sort((a, b) => a.priority - b.priority || b.mtimeMs - a.mtimeMs);
+}
+
+function directHubListeners(hub: HubDiscovery): Listener[] {
+  const result: Listener[] = [];
+  if (isValidPort(hub.httpsPort)) {
+    result.push({ hostname: '127.0.0.1', port: hub.httpsPort, tls: true });
+  }
+  if (isValidPort(hub.httpPort)) {
+    result.push({ hostname: '127.0.0.1', port: hub.httpPort, tls: false });
+  }
+  return result;
 }
 
 function hubListeners(hub: HubDiscovery, pid: number, listeners: Listener[]): Listener[] {
@@ -229,14 +265,23 @@ async function readQuotaFromListener(
 
 async function readLocalQuota(): Promise<QuotaSnapshot> {
   if (process.platform !== 'win32') return empty();
+
+  const hubs = await readHubs();
+  for (const hub of hubs) {
+    if (!isPidAlive(hub.pid)) continue;
+    for (const listener of directHubListeners(hub)) {
+      const snapshot = await readQuotaFromListener(listener, hub.csrfToken);
+      if (windowCount(snapshot)) return snapshot;
+    }
+  }
+
   const servers = await discoverWindowsServers();
   if (!servers.length) return empty();
   const system32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
-  const { stdout } = await exec(path.join(system32, 'netstat.exe'), ['-ano'], {
+  const { stdout } = await exec(path.join(system32, 'netstat.exe'), ['-ano', '-p', 'TCP'], {
     windowsHide: true,
-    timeout: 5_000
+    timeout: 10_000
   });
-  const hubs = await readHubs();
   for (const server of servers) {
     const owned = listenersFor(stdout, server.pid);
     for (const hub of hubs) {

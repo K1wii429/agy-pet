@@ -47,6 +47,7 @@ export interface PetLiteApi {
   }>;
   deletePet: (slug: string) => Promise<{ ok: boolean; installed: InstalledPet[] }>;
   openPetsFolder: () => Promise<{ ok: boolean }>;
+  openExternal: (url: string) => Promise<{ ok: boolean }>;
   openGallery: () => Promise<{ ok: boolean }>;
   getScreenBounds: () => Promise<ScreenBoundsInfo | null>;
   setIgnoreMouseEvents: (ignore: boolean) => void;
@@ -74,6 +75,7 @@ const api: PetLiteApi = {
   installPet: (item) => ipcRenderer.invoke('petlite:install-pet', item),
   deletePet: (slug) => ipcRenderer.invoke('petlite:delete-pet', slug),
   openPetsFolder: () => ipcRenderer.invoke('petlite:open-pets-folder'),
+  openExternal: (url) => ipcRenderer.invoke('petlite:open-external', url),
   openGallery: () => ipcRenderer.invoke('petlite:open-gallery'),
   getScreenBounds: () => ipcRenderer.invoke('petlite:get-screen-bounds'),
   setIgnoreMouseEvents: (ignore) => ipcRenderer.send('petlite:set-ignore-mouse', ignore),

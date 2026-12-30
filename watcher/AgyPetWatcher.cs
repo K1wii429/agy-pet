@@ -2,12 +2,63 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
 internal static class AgyPetWatcher
 {
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_EX_TOOLWINDOW = 0x00000080L;
+    private const long WS_EX_APPWINDOW = 0x00040000L;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_FRAMECHANGED = 0x0020;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
+    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
+    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    private static long GetExStyle(IntPtr hWnd)
+    {
+        return IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, GWL_EXSTYLE).ToInt64() : GetWindowLong32(hWnd, GWL_EXSTYLE);
+    }
+
+    private static void SetExStyle(IntPtr hWnd, long value)
+    {
+        if (IntPtr.Size == 8)
+            SetWindowLongPtr64(hWnd, GWL_EXSTYLE, new IntPtr(value));
+        else
+            SetWindowLong32(hWnd, GWL_EXSTYLE, unchecked((int)value));
+    }
+
+    private static void HideWindowFromTaskbar(long rawHandle)
+    {
+        if (rawHandle == 0) return;
+        IntPtr hWnd = new IntPtr(rawHandle);
+        long ex = GetExStyle(hWnd);
+        long next = (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
+        if (next != ex)
+        {
+            SetExStyle(hWnd, next);
+            SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+    }
+
     private const string MutexName = "AgyPetWatcher_SingleInstance_v1";
     private const string StopEventName = "AgyPetWatcher_StopEvent_v1";
     private const int PollIntervalMs = 1500;
@@ -25,6 +76,7 @@ internal static class AgyPetWatcher
     {
         string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
         bool stopRequested = false;
+        long hideHwnd = 0;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -33,10 +85,21 @@ internal static class AgyPetWatcher
             {
                 stopRequested = true;
             }
+            else if (string.Equals(a, "--hide-taskbar", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            {
+                long.TryParse(args[i + 1], out hideHwnd);
+                i++;
+            }
             else if (Directory.Exists(a))
             {
                 appDir = a.TrimEnd('\\', '/');
             }
+        }
+
+        if (hideHwnd != 0)
+        {
+            HideWindowFromTaskbar(hideHwnd);
+            return 0;
         }
 
         if (stopRequested)

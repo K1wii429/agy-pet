@@ -202,6 +202,7 @@ export function createPetWindow(settings: LiteSettings): BrowserWindow {
   });
 
   win.setIgnoreMouseEvents(true, { forward: true });
+  win.setSkipTaskbar(true);
   loadRendererRoute(win, 'pet');
   return win;
 }
@@ -215,6 +216,7 @@ export function createGalleryWindow(): BrowserWindow {
     icon: getAppIcon(),
     title: 'Petdex 外观图库 · Antigravity 极简桌宠',
     autoHideMenuBar: true,
+    skipTaskbar: true,
     backgroundColor: '#0F1117',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -224,6 +226,7 @@ export function createGalleryWindow(): BrowserWindow {
     }
   });
 
+  win.setSkipTaskbar(true);
   loadRendererRoute(win, 'gallery');
   return win;
 }
