@@ -24,7 +24,7 @@ function readInstallMeta(): { repoDir?: string; appDir?: string } {
   try {
     const p = path.join(getAppDataDir(), 'install.json');
     if (fs.existsSync(p)) {
-      const raw = JSON.parse(fs.readFileSync(p, 'utf8')) as {
+      const raw = JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '')) as {
         repoDir?: string;
         appDir?: string;
       };

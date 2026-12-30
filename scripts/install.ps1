@@ -69,8 +69,9 @@ $InstallMeta = @{
   taskName = $TaskName
   installedAt = (Get-Date).ToString('o')
 } | ConvertTo-Json -Depth 4
-Set-Content -Path (Join-Path $PluginDest 'install.json') -Value $InstallMeta -Encoding UTF8
-Set-Content -Path (Join-Path $DataDir 'install.json') -Value $InstallMeta -Encoding UTF8
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText((Join-Path $PluginDest 'install.json'), $InstallMeta, $Utf8NoBom)
+[System.IO.File]::WriteAllText((Join-Path $DataDir 'install.json'), $InstallMeta, $Utf8NoBom)
 
 # 5. Register interactive Scheduled Task for auto-start / auto-exit with Antigravity
 Write-Host "[agy-pet] Registering Scheduled Task '$TaskName'..." -ForegroundColor Cyan

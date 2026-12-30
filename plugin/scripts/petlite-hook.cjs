@@ -25,7 +25,7 @@ function readInstallMeta() {
   for (const p of candidates) {
     try {
       if (fs.existsSync(p)) {
-        const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+        const raw = JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''));
         if (raw && typeof raw === 'object') return raw;
       }
     } catch {
