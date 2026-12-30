@@ -25,6 +25,8 @@ $ctl = "$env:USERPROFILE\.gemini\config\plugins\agy-pet\scripts\petlite-ctl.cjs"
 - 打开 Petdex 在线图库窗口：`node $ctl gallery`
 - 立刻切换到已安装宠物：`node $ctl select <slug>`
 - 热重载本地宠物文件：`node $ctl reload`
+- 检查仓库是否有新版本：`node $ctl check-update`
+- 一键拉取最新代码并更新重装：`node $ctl update`
 - 导入并立刻切换外观：`node $ctl import --source <本地图片/ZIP/Petdex链接或slug> --slug <英文标识> --name "<显示名>"`
 
 ## 处理用户上传形象的工作流

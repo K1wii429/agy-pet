@@ -73,6 +73,14 @@ npm run build
 ./scripts/install.ps1
 ```
 
+## 更新版本
+
+仓库有新提交后，可通过以下任意方式更新，个人设置和已下载的 Petdex 外观会完整保留：
+
+- **托盘或右键菜单更新**：桌宠启动后会自动静默检查新版本，右键桌宠或托盘图标点击 **检查更新** 即可一键拉取、构建并重启。
+- **命令行更新**：在仓库目录运行 `./scripts/update.ps1` 或 `npm run update`。
+- **对话里更新**：直接在 Antigravity 对话中让 `petdex-pet` 技能检查或执行更新。
+
 ## 目录结构
 
 ```text
@@ -80,7 +88,7 @@ agy-pet/
 ├── app/          # Electron 极简桌宠本体（React + TypeScript + Canvas 精灵渲染）
 ├── plugin/       # Antigravity 插件包（生命周期 Hook + petdex-pet 技能）
 ├── watcher/      # Windows 轻量守护程序源码（随 Antigravity 自动启停）
-├── scripts/      # 一键安装与卸载脚本（install.ps1 / uninstall.ps1）
+├── scripts/      # 安装、更新与卸载脚本（install.ps1 / update.ps1 / uninstall.ps1）
 └── docs/assets/  # 展示截图与默认形象预览
 ```
 

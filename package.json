@@ -8,6 +8,7 @@
     "postinstall": "npm --prefix app install",
     "dev": "npm --prefix app run dev",
     "build": "npm --prefix app run build",
-    "typecheck": "npm --prefix app run typecheck"
+    "typecheck": "npm --prefix app run typecheck",
+    "update": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/update.ps1"
   }
 }

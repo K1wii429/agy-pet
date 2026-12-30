@@ -47,6 +47,15 @@ function getAppDir() {
   );
 }
 
+function getRepoDir() {
+  const meta = readInstallMeta();
+  return (
+    process.env.AGY_PET_REPO_DIR ||
+    meta.repoDir ||
+    path.dirname(getAppDir())
+  );
+}
+
 function getTaskName() {
   const meta = readInstallMeta();
   return process.env.AGY_PET_TASK_NAME || meta.taskName || 'AgyPetWatcher';
@@ -364,6 +373,27 @@ async function main() {
     }
     const res = await bridgeRequest('POST', '/v1/pet/visibility', { mode: cmd });
     console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  if (cmd === 'check-update' || cmd === 'update') {
+    const repoDir = getRepoDir();
+    const updateScript = path.join(repoDir, 'scripts', 'update.ps1');
+    if (!fs.existsSync(updateScript)) {
+      throw new Error(`Update script not found at ${updateScript}`);
+    }
+    const psArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', updateScript];
+    if (cmd === 'check-update') {
+      psArgs.push('-CheckOnly');
+    } else if (flags.force) {
+      psArgs.push('-Force');
+    }
+    const out = execFileSync('powershell.exe', psArgs, {
+      cwd: repoDir,
+      encoding: 'utf8',
+      windowsHide: true
+    });
+    process.stdout.write(out);
     return;
   }
 

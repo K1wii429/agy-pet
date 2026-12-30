@@ -25,6 +25,7 @@ import { applyHiddenFromTaskbar } from './platform/taskbar';
 import { createLocalQuotaReader } from './quota/local';
 import { SettingsStore } from './settings';
 import { createAppTray, type TrayController } from './tray';
+import { checkForUpdates, runInteractiveUpdateCheck } from './updater';
 import {
   clampPetWindowPosition,
   createGalleryWindow,
@@ -59,6 +60,14 @@ let posSaveTimer: NodeJS.Timeout | null = null;
 let ingestRunning = false;
 let userHiddenViaTray = settingsStore.get().petHidden;
 let hiddenByFullscreen = false;
+let updateAvailable = false;
+let latestRemoteCommit: string | undefined;
+
+function handleUpdateAvailability(hasUpdate: boolean, commit?: string): void {
+  updateAvailable = hasUpdate;
+  latestRemoteCommit = commit;
+  appTrayController?.setUpdateAvailable(hasUpdate, commit);
+}
 
 function sendToAllWindows(channel: string, payload: unknown): void {
   for (const w of [petWindow, galleryWindow]) {
@@ -352,6 +361,14 @@ function showPetContextMenu(): void {
     },
     { type: 'separator' },
     {
+      label: updateAvailable
+        ? `发现新版本 (${latestRemoteCommit ?? 'new'}) · 点击更新...`
+        : '检查更新...',
+      click: () => {
+        void runInteractiveUpdateCheck(handleUpdateAvailability);
+      }
+    },
+    {
       label: '隐藏桌宠（保留托盘）',
       click: () => {
         setPetVisibility(false);
@@ -616,6 +633,7 @@ if (!gotLock || process.argv.includes('--antigravity-auto-quit')) {
       {
         focusAntigravity: () => void focusConversation(),
         openGallery: () => openGalleryWindow(),
+        checkForUpdates: () => void runInteractiveUpdateCheck(handleUpdateAvailability),
         toggleVisible: () => setPetVisibility(userHiddenViaTray),
         toggleFollowAntigravity: () => {
           const next = !settingsStore.get().followAntigravity;
@@ -652,6 +670,16 @@ if (!gotLock || process.argv.includes('--antigravity-auto-quit')) {
         broadcastStatus();
       }
     }, 5_000);
+
+    const runSilentUpdateCheck = () => {
+      void checkForUpdates().then((res) => {
+        if (res.ok) {
+          handleUpdateAvailability(res.hasUpdate, res.latestCommit);
+        }
+      });
+    };
+    setTimeout(runSilentUpdateCheck, 15_000);
+    setInterval(runSilentUpdateCheck, 6 * 60 * 60 * 1000);
   });
 
   app.on('before-quit', () => {

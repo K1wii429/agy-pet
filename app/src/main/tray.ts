@@ -4,6 +4,7 @@ import { getAppIcon } from './platform/app-icon';
 export interface TrayHandlers {
   focusAntigravity: () => void;
   openGallery: () => void;
+  checkForUpdates: () => void;
   toggleVisible: () => boolean;
   toggleFollowAntigravity: () => boolean;
   toggleAlwaysOnTop: () => boolean;
@@ -16,6 +17,7 @@ export interface TrayController {
   setVisibleState: (visible: boolean) => void;
   setFollowAntigravity: (val: boolean) => void;
   setAlwaysOnTop: (val: boolean) => void;
+  setUpdateAvailable: (hasUpdate: boolean, latestCommit?: string) => void;
 }
 
 export function createAppTray(
@@ -28,8 +30,14 @@ export function createAppTray(
   let visible = initial.visible;
   let followAntigravity = initial.followAntigravity;
   let alwaysOnTop = initial.alwaysOnTop;
+  let updateAvailable = false;
+  let latestCommit: string | undefined;
 
   const rebuildMenu = () => {
+    const updateLabel = updateAvailable
+      ? `发现新版本 (${latestCommit ?? 'new'}) · 点击更新...`
+      : '检查更新...';
+
     const menu = Menu.buildFromTemplate([
       {
         label: visible ? '隐藏桌宠' : '开启显示桌宠',
@@ -53,6 +61,10 @@ export function createAppTray(
       {
         label: '挑选 Petdex 外观...',
         click: () => handlers.openGallery()
+      },
+      {
+        label: updateLabel,
+        click: () => handlers.checkForUpdates()
       },
       { type: 'separator' },
       {
@@ -96,6 +108,17 @@ export function createAppTray(
     setAlwaysOnTop: (val: boolean) => {
       if (alwaysOnTop === val) return;
       alwaysOnTop = val;
+      rebuildMenu();
+    },
+    setUpdateAvailable: (hasUpdate: boolean, commit?: string) => {
+      if (updateAvailable === hasUpdate && latestCommit === commit) return;
+      updateAvailable = hasUpdate;
+      latestCommit = commit;
+      tray.setToolTip(
+        hasUpdate
+          ? `agy-pet · 发现新版本 (${commit ?? 'new'})`
+          : 'agy-pet · Antigravity 极简桌宠'
+      );
       rebuildMenu();
     }
   };

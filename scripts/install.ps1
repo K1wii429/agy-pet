@@ -1,3 +1,7 @@
+param(
+  [switch]$SkipBuild
+)
+
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
@@ -13,7 +17,7 @@ Write-Host "[agy-pet] App directory: $AppDir" -ForegroundColor Cyan
 
 # 1. Build Electron app if not built yet
 $MainEntry = Join-Path $AppDir 'out\main\index.js'
-if (-not (Test-Path $MainEntry)) {
+if (-not $SkipBuild -and -not (Test-Path $MainEntry)) {
   Write-Host '[agy-pet] Building Electron app...' -ForegroundColor Cyan
   Push-Location $AppDir
   try {
@@ -56,9 +60,10 @@ if (Test-Path $PluginDest) {
 New-Item -ItemType Directory -Path $PluginDest -Force | Out-Null
 Copy-Item -Path (Join-Path $PluginSrc '*') -Destination $PluginDest -Recurse -Force
 
-# Write install metadata so hooks and control scripts locate appDir without hardcoded paths
+# Write install metadata so hooks, control scripts, and updater locate repoDir/appDir cleanly
 New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
 $InstallMeta = @{
+  repoDir = $RepoRoot
   appDir = $AppDir
   watcherExe = $WatcherExe
   taskName = $TaskName

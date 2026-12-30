@@ -73,6 +73,14 @@ Run the setup script to register the Antigravity plugin and auto-follow watcher:
 ./scripts/install.ps1
 ```
 
+## Updating
+
+Whenever new commits land on this repository, update in any of three ways without losing your settings or downloaded Petdex skins:
+
+- **Tray or right-click menu:** The pet checks silently for new commits on startup. Click **Check for Updates** in the system tray or right-click menu to pull, rebuild, sync the plugin, and relaunch.
+- **Command line:** Run `./scripts/update.ps1` or `npm run update` inside the repo directory.
+- **In chat:** Ask Antigravity to check for or apply an `agy-pet` update via the bundled `petdex-pet` skill.
+
 ## Project Structure
 
 ```text
@@ -80,7 +88,7 @@ agy-pet/
 ├── app/          # Electron desktop pet (React + TypeScript + Canvas sprite renderer)
 ├── plugin/       # Antigravity plugin bundle (lifecycle hooks + petdex-pet skill)
 ├── watcher/      # Lightweight Windows watcher (auto-start / auto-exit with Antigravity)
-├── scripts/      # Setup and uninstall PowerShell scripts
+├── scripts/      # Install, update, and uninstall PowerShell scripts
 └── docs/assets/  # Screenshots and default mascot previews
 ```
 
