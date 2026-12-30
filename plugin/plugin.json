@@ -2,11 +2,17 @@
   "name": "agy-pet",
   "displayName": "agy-pet",
   "version": "1.0.0",
-  "description": "Minimal desktop pet plugin for Google Antigravity with live task tracking, Gemini quota rings, and Petdex open-source gallery support.",
+  "description": "面向 Windows 版 Google Antigravity 的极简桌面宠物插件，支持 Petdex 开源社区 5,400+ 款像素宠物外观。实时监听后台任务、悬停查看 Gemini 周额度与 5 小时额度、双击或点选直达对应任务窗口，内置星辉小龙娘 8×9 默认形象与个性动作适配。",
+  "author": {
+    "name": "K1wii429",
+    "url": "https://github.com/K1wii429"
+  },
+  "homepage": "https://github.com/K1wii429/agy-pet",
+  "repository": "https://github.com/K1wii429/agy-pet",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "帮我把这个 Petdex 形象做成桌宠并立刻切换",
-    "从 Petdex 图库搜一个像素猫形象并应用到桌宠",
+    "从 Petdex 图库搜一个像素宠物并应用到桌宠",
     "查看当前桌宠运行状态或打开 Petdex 外观图库"
   ]
 }
