@@ -135,6 +135,7 @@ export interface TranscriptLiveTail {
   model?: string;
   toolName?: string;
   toolBrief?: string;
+  hasRunningBackgroundStep?: boolean;
   error?: string;
   ts: number;
 }

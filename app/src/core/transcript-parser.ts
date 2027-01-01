@@ -44,6 +44,7 @@ export function parseTranscriptChunk(
   let fallbackTitle: string | undefined;
   let latestTail: TranscriptLiveTail | undefined;
   let lastToolInChunk: { toolName: string; toolBrief?: string } | undefined;
+  let hasRunningBackgroundStep = false;
   let fallbackStepIdx = 0;
 
   for (const line of lines) {
@@ -93,14 +94,24 @@ export function parseTranscriptChunk(
           ? obj.error.trim().slice(0, 140)
           : undefined;
 
-      if (stepType === 'PLANNER_RESPONSE' && toolName) {
+      if (stepType === 'USER_INPUT') {
+        lastToolInChunk = undefined;
+        hasRunningBackgroundStep = false;
+      } else if (stepType === 'PLANNER_RESPONSE' && toolName) {
         lastToolInChunk = { toolName, toolBrief };
+        const hasBgTool = validTools.some((t) =>
+          /^(schedule|invoke_subagent|run_workflow)$/i.test(t.name.trim())
+        );
+        if (hasBgTool) {
+          hasRunningBackgroundStep = true;
+        }
       } else if (
-        stepType === 'USER_INPUT' ||
         stepType === 'ERROR_MESSAGE' ||
         (stepType === 'PLANNER_RESPONSE' && !toolName)
       ) {
         lastToolInChunk = undefined;
+      } else if (stepType === 'GENERIC' && status === 'RUNNING') {
+        hasRunningBackgroundStep = true;
       }
 
       const effectiveToolName =
@@ -117,6 +128,7 @@ export function parseTranscriptChunk(
         model: typeof obj.model === 'string' && obj.model.trim() ? obj.model.trim() : undefined,
         toolName: effectiveToolName,
         toolBrief: effectiveToolBrief,
+        hasRunningBackgroundStep,
         error: errText,
         ts: createdAt
       };

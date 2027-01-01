@@ -135,18 +135,21 @@ export async function focusAntigravityWindow(target?: ConversationFocusTarget): 
     const title = target?.title?.trim() || '';
     const workspaceName = target?.workspace ? path.win32.basename(target.workspace) : '';
 
-    // Fast path: invoke precompiled AgyPetWatcher.exe (~40ms) instead of spawning PowerShell + Add-Type (~4s).
+    // Fast path: invoke precompiled AgyPetWatcher.exe (~40ms focus, or ~700ms when switching conversation via Ctrl+K).
     const watcherExe = resolveWatcherExe();
     if (watcherExe) {
       const args = ['--focus'];
       if (title) {
         args.push('--focus-title-b64', Buffer.from(title, 'utf8').toString('base64'));
+        if (!/^会话\s+[0-9a-f]{6}$/i.test(title)) {
+          args.push('--switch-conversation');
+        }
       }
       if (workspaceName) {
         args.push('--focus-workspace-b64', Buffer.from(workspaceName, 'utf8').toString('base64'));
       }
       try {
-        await exec(watcherExe, args, { windowsHide: true, timeout: 3_000 });
+        await exec(watcherExe, args, { windowsHide: true, timeout: 5_000 });
         return true;
       } catch {
         // Fall through to protocol fallback below

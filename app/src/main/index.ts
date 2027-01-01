@@ -690,11 +690,11 @@ if (!gotLock || process.argv.includes('--antigravity-auto-quit')) {
       }
     );
 
-    setInterval(() => {
+    const ingestTimer = setInterval(() => {
       void refreshIngest(true);
     }, 750);
 
-    setInterval(() => {
+    const sweepTimer = setInterval(() => {
       if (aggregator.sweepStale()) {
         broadcastStatus();
       }
@@ -707,8 +707,17 @@ if (!gotLock || process.argv.includes('--antigravity-auto-quit')) {
         }
       });
     };
-    setTimeout(runSilentUpdateCheck, 15_000);
-    setInterval(runSilentUpdateCheck, 6 * 60 * 60 * 1000);
+    const initialUpdateTimer = setTimeout(runSilentUpdateCheck, 15_000);
+    const periodicUpdateTimer = setInterval(runSilentUpdateCheck, 6 * 60 * 60 * 1000);
+
+    app.once('before-quit', () => {
+      clearInterval(ingestTimer);
+      clearInterval(sweepTimer);
+      clearTimeout(initialUpdateTimer);
+      clearInterval(periodicUpdateTimer);
+      if (broadcastTimer) clearTimeout(broadcastTimer);
+      if (posSaveTimer) clearTimeout(posSaveTimer);
+    });
   });
 
   app.on('before-quit', () => {
@@ -718,6 +727,14 @@ if (!gotLock || process.argv.includes('--antigravity-auto-quit')) {
     if (appTrayController && !appTrayController.tray.isDestroyed()) {
       appTrayController.tray.destroy();
     }
+    if (galleryWindow && !galleryWindow.isDestroyed()) {
+      galleryWindow.destroy();
+    }
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.destroy();
+    }
+    const forceExit = setTimeout(() => app.exit(0), 150);
+    forceExit.unref();
   });
 
   app.on('window-all-closed', () => {

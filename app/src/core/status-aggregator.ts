@@ -13,6 +13,7 @@ import type {
 const DEFAULT_STALE_MS = 10 * 60 * 1000;
 const DEFAULT_NON_HOOK_STALE_MS = 3 * 60 * 1000;
 const DEFAULT_DB_RUNNING_FRESH_MS = 3 * 60 * 1000;
+const DEFAULT_DB_BACKGROUND_FRESH_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_DONE_TTL_MS = 30 * 60 * 1000;
 const CONVERSATION_ID_PATTERN = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
@@ -23,6 +24,7 @@ function isExecuting(phase: SessionView['phase']): boolean {
 interface InternalSession extends SessionView {
   justStarted?: boolean;
   fromHook?: boolean;
+  dbNotFullyIdle?: boolean;
   lastTranscriptStep?: number;
   lastTranscriptTs?: number;
   lastTranscriptType?: string;
@@ -34,6 +36,7 @@ export class StatusAggregator {
   private sessions = new Map<string, InternalSession>();
   private titleOverrides = new Map<string, string>();
   private parentMap = new Map<string, string>();
+  private dbNotFullyIdleSet = new Set<string>();
   private taskActivity = new Map<
     string,
     { source: ConversationFocusTarget['source']; executedAt: number; workspace?: string }
@@ -137,7 +140,10 @@ export class StatusAggregator {
 
     if (existing?.fromHook && now - existing.updatedAt < 5000) {
       const hookEndedSession =
-        existing.phase === 'done' || existing.phase === 'error' || existing.phase === 'idle';
+        existing.phase === 'done' ||
+        existing.phase === 'error' ||
+        existing.phase === 'idle' ||
+        existing.phase === 'background';
       if (!isToolTail || (hookEndedSession && tail.ts <= existing.updatedAt)) {
         existing.lastTranscriptStep = tail.stepIndex;
         return false;
@@ -156,8 +162,12 @@ export class StatusAggregator {
           existing.lastTranscriptStep = tail.stepIndex;
           existing.lastTranscriptTs = tail.ts || now;
           existing.lastTranscriptType = tail.stepType;
+          const keepBackground =
+            existing.phase === 'background' &&
+            Boolean(existing.dbNotFullyIdle || this.dbNotFullyIdleSet.has(id));
           if (
             !existing.fromHook &&
+            !keepBackground &&
             (existing.phase === 'thinking' ||
               existing.phase === 'tool' ||
               existing.phase === 'background') &&
@@ -245,9 +255,20 @@ export class StatusAggregator {
         session.lastError = undefined;
         session.unreadDone = false;
       } else if (tail.status === 'DONE') {
-        session.phase = 'done';
+        const stillInBackground = Boolean(
+          tail.hasRunningBackgroundStep ||
+            session.dbNotFullyIdle ||
+            this.dbNotFullyIdleSet.has(id) ||
+            prevPhase === 'background'
+        );
         session.activeTool = undefined;
-        session.unreadDone = !session.parentConversationId;
+        if (stillInBackground) {
+          session.phase = 'background';
+          session.unreadDone = false;
+        } else {
+          session.phase = 'done';
+          session.unreadDone = !session.parentConversationId;
+        }
       }
     }
 
@@ -264,13 +285,22 @@ export class StatusAggregator {
       if (meta.parentConversationId) {
         this.parentMap.set(meta.conversationId, meta.parentConversationId);
       }
+      if (meta.notFullyIdle) {
+        this.dbNotFullyIdleSet.add(meta.conversationId);
+      } else {
+        this.dbNotFullyIdleSet.delete(meta.conversationId);
+      }
 
       const existing = this.sessions.get(meta.conversationId);
-      const dbRawRunning =
-        meta.status === 'CASCADE_RUN_STATUS_RUNNING' || meta.notFullyIdle;
+      const dbStatusRunning = meta.status === 'CASCADE_RUN_STATUS_RUNNING';
+      const dbRawRunning = dbStatusRunning || meta.notFullyIdle;
       const dbFresh =
         meta.lastModifiedAt > 0 && now - meta.lastModifiedAt <= this.dbRunningFreshMs;
-      const isRunning = dbRawRunning && dbFresh;
+      const dbBackgroundActive =
+        meta.notFullyIdle &&
+        meta.lastModifiedAt > 0 &&
+        now - meta.lastModifiedAt <= DEFAULT_DB_BACKGROUND_FRESH_MS;
+      const isRunning = (dbStatusRunning && dbFresh) || dbBackgroundActive;
       if (!meta.parentConversationId && meta.lastModifiedAt > 0) {
         this.rememberTaskActivity(meta, Math.min(now, meta.lastModifiedAt));
       }
@@ -287,12 +317,37 @@ export class StatusAggregator {
           existing.workspace = meta.workspace;
         }
         if (meta.parentConversationId) {
+          if (!existing.parentConversationId || existing.unreadDone) {
+            changed = true;
+          }
           existing.parentConversationId = meta.parentConversationId;
+          existing.unreadDone = false;
         }
+
+        existing.dbNotFullyIdle = Boolean(meta.notFullyIdle);
 
         const prevDbMod = existing.lastDbModifiedAt ?? 0;
         const dbModAdvanced = meta.lastModifiedAt > prevDbMod;
         const hookFresh = existing.fromHook && now - existing.updatedAt < 15_000;
+
+        // If Antigravity's DB explicitly says background tasks are still active (`not_fully_idle = 1`),
+        // heal any false `done` / `unreadDone` unless a newer Stop hook explicitly finished after this DB timestamp.
+        const recentStopAfterDb =
+          existing.fromHook &&
+          existing.phase === 'done' &&
+          meta.lastModifiedAt > 0 &&
+          existing.updatedAt > meta.lastModifiedAt + 1500;
+        if (
+          dbBackgroundActive &&
+          !recentStopAfterDb &&
+          (existing.phase === 'done' || existing.unreadDone)
+        ) {
+          existing.phase = dbStatusRunning && dbFresh ? 'thinking' : 'background';
+          existing.unreadDone = false;
+          existing.activeTool = undefined;
+          existing.updatedAt = Math.max(existing.updatedAt, Math.min(now, meta.lastModifiedAt));
+          changed = true;
+        }
 
         if (!hookFresh) {
           const isCurrentlyActive =
@@ -304,7 +359,13 @@ export class StatusAggregator {
             const newerThanTranscript =
               !existing.lastTranscriptTs || meta.lastModifiedAt > existing.lastTranscriptTs + 1000;
 
-            if (existing.phase === 'idle' && dbModAdvanced && newerThanTranscript) {
+            if (existing.phase === 'idle' && dbBackgroundActive) {
+              existing.phase = dbStatusRunning && dbFresh ? 'thinking' : 'background';
+              existing.startedAt = Math.min(now, meta.lastModifiedAt || now);
+              existing.updatedAt = Math.min(now, meta.lastModifiedAt || now);
+              existing.unreadDone = false;
+              changed = true;
+            } else if (existing.phase === 'idle' && dbModAdvanced && newerThanTranscript) {
               existing.phase = 'thinking';
               existing.startedAt = Math.min(now, meta.lastModifiedAt || now);
               existing.updatedAt = Math.min(now, meta.lastModifiedAt || now);
@@ -320,7 +381,7 @@ export class StatusAggregator {
             const latestKnownTs = Math.max(existing.startedAt, existing.lastTranscriptTs ?? 0);
             const dbIdleAfterActivity =
               !dbRawRunning && meta.lastModifiedAt >= latestKnownTs - 1000;
-            const staleDbRunning = dbRawRunning && !dbFresh && !existing.lastTranscriptTs;
+            const staleDbRunning = dbRawRunning && !isRunning && !existing.lastTranscriptTs;
 
             if (dbIdleAfterActivity || staleDbRunning) {
               const completedTurn =
@@ -350,13 +411,14 @@ export class StatusAggregator {
           title: meta.title || this.resolveTitle(meta.conversationId, meta.workspace),
           subtitle: meta.preview,
           source: meta.source,
-          phase: 'thinking',
+          phase: dbStatusRunning && dbFresh ? 'thinking' : 'background',
           workspace: meta.workspace,
           parentConversationId: meta.parentConversationId,
           unreadDone: false,
           startedAt: ts,
           updatedAt: ts,
           fromHook: false,
+          dbNotFullyIdle: Boolean(meta.notFullyIdle),
           hasAssistantStep: false,
           lastDbModifiedAt: meta.lastModifiedAt
         });
@@ -391,6 +453,9 @@ export class StatusAggregator {
     }
 
     session.fromHook = true;
+    if (!session.parentConversationId && this.parentMap.has(id)) {
+      session.parentConversationId = this.parentMap.get(id);
+    }
     if (event.source !== 'unknown') session.source = event.source;
     if (event.model) session.model = event.model;
     if (event.workspace) {
@@ -462,7 +527,7 @@ export class StatusAggregator {
       case 'Stop': {
         session.activeTool = undefined;
         const normReason = (event.stop?.reason ?? '').trim().toUpperCase();
-        const fullyIdle = event.stop?.fullyIdle ?? true;
+        const fullyIdle = event.stop?.fullyIdle === true;
         if (event.error || normReason === 'ERROR') {
           session.phase = 'error';
           session.lastError = event.error || '任务异常终止';
@@ -472,9 +537,13 @@ export class StatusAggregator {
           session.lastError = undefined;
         } else if (!fullyIdle) {
           session.phase = 'background';
+          session.unreadDone = false;
+          session.lastError = undefined;
         } else {
           session.phase = 'done';
           session.unreadDone = !session.parentConversationId;
+          session.dbNotFullyIdle = false;
+          this.dbNotFullyIdleSet.delete(id);
         }
         break;
       }
@@ -524,6 +593,7 @@ export class StatusAggregator {
         ({
           justStarted: _j,
           fromHook: _f,
+          dbNotFullyIdle: _dbn,
           lastTranscriptStep: _lt,
           lastTranscriptTs: _lts,
           lastTranscriptType: _ltt,

@@ -377,17 +377,26 @@ export function PetStage() {
     []
   );
 
+  const badgeTarget =
+    snapshot.sessions.find((s) => s.phase === 'error') ??
+    snapshot.sessions.find((s) => s.phase === 'done' && s.unreadDone) ??
+    snapshot.sessions.find((s) => s.unreadDone);
+
+  const handleFocusBadge = useCallback(() => {
+    const targetId = badgeTarget?.conversationId ?? snapshot.mood.focusConversationId;
+    focusSpecificTask(targetId);
+  }, [badgeTarget, snapshot.mood.focusConversationId, focusSpecificTask]);
+
   const handleFocusDefaultTask = useCallback(() => {
     if (dragRef.current.moved) return;
     const prioritySession =
-      snapshot.sessions.find((s) => s.phase === 'error') ??
-      snapshot.sessions.find((s) => s.unreadDone) ??
-      snapshot.sessions.find((s) => s.phase === 'tool' || s.phase === 'thinking') ??
+      badgeTarget ??
+      snapshot.sessions.find((s) => s.phase === 'tool' || s.phase === 'thinking' || s.phase === 'background') ??
       snapshot.sessions[0];
 
     const targetId = prioritySession?.conversationId ?? snapshot.mood.focusConversationId;
     focusSpecificTask(targetId);
-  }, [snapshot, focusSpecificTask]);
+  }, [badgeTarget, snapshot, focusSpecificTask]);
 
   const activePet =
     installedPets.find((p) => p.slug === settings.activePetSlug) ?? installedPets[0] ?? null;
@@ -503,6 +512,8 @@ export function PetStage() {
                       <button
                         key={session.conversationId}
                         type="button"
+                        title={`点击跳转到：${session.title || session.conversationId.slice(0, 6)}`}
+                        onMouseDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
                           e.stopPropagation();
                           focusSpecificTask(session.conversationId);
@@ -630,9 +641,18 @@ export function PetStage() {
           {(hasError || hasUnread) && (
             <button
               type="button"
+              title={
+                badgeTarget?.title
+                  ? `点击跳转到：${badgeTarget.title}`
+                  : hasError
+                    ? '点击查看出错任务'
+                    : '点击查看已完成任务'
+              }
+              onMouseDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                handleFocusDefaultTask();
+                handleFocusBadge();
               }}
               className="anim-pulse-badge absolute right-1 top-1 z-20 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white shadow-md"
               style={{

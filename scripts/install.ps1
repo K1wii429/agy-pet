@@ -59,8 +59,11 @@ if (-not (Test-Path $ElectronExe)) {
 # 2. Stop existing watcher cleanly before recompiling
 if (Test-Path $WatcherExe) {
   & $WatcherExe --stop 2>$null
-  Start-Sleep -Milliseconds 400
+  Start-Sleep -Milliseconds 500
 }
+Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+Get-Process -Name 'AgyPetWatcher' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 300
 Get-Process -Name 'AgyPetWatcher' -ErrorAction SilentlyContinue | ForEach-Object {
   $_.WaitForExit(1500) | Out-Null
   if (-not $_.HasExited) {

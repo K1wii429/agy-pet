@@ -20,6 +20,58 @@ internal static class AgyPetWatcher
     private const uint SWP_FRAMECHANGED = 0x0020;
     private const int SW_RESTORE = 9;
     private const uint GW_OWNER = 4;
+    private const uint INPUT_KEYBOARD = 1;
+    private const uint KEYEVENTF_KEYUP = 0x0002;
+    private const uint KEYEVENTF_UNICODE = 0x0004;
+    private const ushort VK_RETURN = 0x0D;
+    private const ushort VK_SHIFT = 0x10;
+    private const ushort VK_CONTROL = 0x11;
+    private const ushort VK_MENU = 0x12;
+    private const ushort VK_K = 0x4B;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT
+    {
+        public uint type;
+        public InputUnion u;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion
+    {
+        [FieldOffset(0)] public MOUSEINPUT mi;
+        [FieldOffset(0)] public KEYBDINPUT ki;
+        [FieldOffset(0)] public HARDWAREINPUT hi;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MOUSEINPUT
+    {
+        public int dx;
+        public int dy;
+        public uint mouseData;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HARDWAREINPUT
+    {
+        public uint uMsg;
+        public ushort wParamL;
+        public ushort wParamH;
+    }
 
     private delegate bool EnumWindowsProc(IntPtr handle, IntPtr state);
 
@@ -79,6 +131,9 @@ internal static class AgyPetWatcher
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr handle);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
     private static string DecodeBase64Utf8(string raw)
     {
@@ -181,7 +236,118 @@ internal static class AgyPetWatcher
         }
     }
 
-    private static int FocusAntigravity(string rawTitle, string workspaceName)
+    private static bool IsTitleMatch(string windowTitle, string taskTitle)
+    {
+        if (string.IsNullOrEmpty(windowTitle) || string.IsNullOrEmpty(taskTitle)) return false;
+        if (string.Equals(windowTitle, taskTitle, StringComparison.OrdinalIgnoreCase)) return true;
+        if (
+            windowTitle.StartsWith(taskTitle + " - ", StringComparison.OrdinalIgnoreCase) ||
+            windowTitle.StartsWith(taskTitle + " \u2013 ", StringComparison.OrdinalIgnoreCase) ||
+            windowTitle.StartsWith(taskTitle + " \u2014 ", StringComparison.OrdinalIgnoreCase) ||
+            windowTitle.StartsWith(taskTitle + " | ", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return true;
+        }
+        if (Regex.IsMatch(windowTitle, @"(?:\.{3}|\u2026)$"))
+        {
+            string prefix = Regex.Replace(windowTitle, @"(?:\.{3}|\u2026)$", "").TrimEnd();
+            if (prefix.Length >= 6 && taskTitle.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static INPUT MakeKeyInput(ushort vk, bool keyUp)
+    {
+        return new INPUT
+        {
+            type = INPUT_KEYBOARD,
+            u = new InputUnion
+            {
+                ki = new KEYBDINPUT
+                {
+                    wVk = vk,
+                    wScan = 0,
+                    dwFlags = keyUp ? KEYEVENTF_KEYUP : 0u,
+                    time = 0,
+                    dwExtraInfo = IntPtr.Zero
+                }
+            }
+        };
+    }
+
+    private static INPUT MakeUnicodeInput(char ch, bool keyUp)
+    {
+        return new INPUT
+        {
+            type = INPUT_KEYBOARD,
+            u = new InputUnion
+            {
+                ki = new KEYBDINPUT
+                {
+                    wVk = 0,
+                    wScan = (ushort)ch,
+                    dwFlags = KEYEVENTF_UNICODE | (keyUp ? KEYEVENTF_KEYUP : 0u),
+                    time = 0,
+                    dwExtraInfo = IntPtr.Zero
+                }
+            }
+        };
+    }
+
+    private static void SendKeys(INPUT[] inputs)
+    {
+        if (inputs == null || inputs.Length == 0) return;
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+    }
+
+    private static void SwitchConversationViaCommandPalette(IntPtr handle, string taskTitle)
+    {
+        string query = Regex.Replace(taskTitle ?? "", @"[\r\n\t]+", " ").Trim();
+        if (string.IsNullOrEmpty(query)) return;
+        if (Regex.IsMatch(query, @"^会话\s+[0-9a-f]{6}$", RegexOptions.IgnoreCase)) return;
+        if (query.Length > 64) query = query.Substring(0, 64).TrimEnd();
+
+        Thread.Sleep(120);
+        if (GetForegroundWindow() != handle) return;
+
+        // Release any held modifiers and trigger Antigravity's Ctrl+K conversation switcher
+        SendKeys(new INPUT[]
+        {
+            MakeKeyInput(VK_SHIFT, true),
+            MakeKeyInput(VK_MENU, true),
+            MakeKeyInput(VK_CONTROL, false),
+            MakeKeyInput(VK_K, false),
+            MakeKeyInput(VK_K, true),
+            MakeKeyInput(VK_CONTROL, true)
+        });
+
+        Thread.Sleep(240);
+        if (GetForegroundWindow() != handle) return;
+
+        // Type exact title via KEYEVENTF_UNICODE (works for Chinese/English without touching clipboard)
+        List<INPUT> textInputs = new List<INPUT>(query.Length * 2);
+        for (int i = 0; i < query.Length; i++)
+        {
+            textInputs.Add(MakeUnicodeInput(query[i], false));
+            textInputs.Add(MakeUnicodeInput(query[i], true));
+        }
+        SendKeys(textInputs.ToArray());
+
+        Thread.Sleep(320);
+        if (GetForegroundWindow() != handle) return;
+
+        SendKeys(new INPUT[]
+        {
+            MakeKeyInput(VK_RETURN, false),
+            MakeKeyInput(VK_RETURN, true)
+        });
+    }
+
+    private static int FocusAntigravity(string rawTitle, string workspaceName, bool switchConversation)
     {
         List<WindowEntry> windows = ListAntigravityWindows();
         if (windows.Count == 0) return 2;
@@ -189,6 +355,7 @@ internal static class AgyPetWatcher
         string taskTitle = TrimTaskTitle(rawTitle);
         WindowEntry selected = windows[0];
         int bestScore = 0;
+        bool selectedMatchesTask = false;
         Regex workspaceRegex = !string.IsNullOrEmpty(workspaceName)
             ? new Regex(@"(^|\s|[\\/])" + Regex.Escape(workspaceName) + @"($|\s|[\\/])", RegexOptions.IgnoreCase)
             : null;
@@ -197,6 +364,7 @@ internal static class AgyPetWatcher
         {
             string title = TrimTaskTitle(window.Title);
             int score = 0;
+            bool titleMatch = false;
             if (workspaceRegex != null && workspaceRegex.IsMatch(title))
             {
                 score = 1;
@@ -206,24 +374,30 @@ internal static class AgyPetWatcher
                 if (string.Equals(title, taskTitle, StringComparison.OrdinalIgnoreCase))
                 {
                     score += 4;
+                    titleMatch = true;
                 }
-                else if (Regex.IsMatch(title, @"(?:\.{3}|\u2026)$"))
+                else if (IsTitleMatch(title, taskTitle))
                 {
-                    string prefix = Regex.Replace(title, @"(?:\.{3}|\u2026)$", "").TrimEnd();
-                    if (prefix.Length >= 8 && taskTitle.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    {
-                        score += 2;
-                    }
+                    score += 2;
+                    titleMatch = true;
                 }
             }
             if (score > bestScore)
             {
                 selected = window;
                 bestScore = score;
+                selectedMatchesTask = titleMatch;
             }
         }
 
-        return ActivateWindow(selected.Handle) ? 0 : 3;
+        if (!ActivateWindow(selected.Handle)) return 3;
+
+        if (switchConversation && !selectedMatchesTask && !string.IsNullOrEmpty(taskTitle))
+        {
+            SwitchConversationViaCommandPalette(selected.Handle, taskTitle);
+        }
+
+        return 0;
     }
 
     private static long GetExStyle(IntPtr hWnd)
@@ -270,6 +444,7 @@ internal static class AgyPetWatcher
         string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
         bool stopRequested = false;
         bool focusRequested = false;
+        bool switchConversation = false;
         string focusTitle = "";
         string focusWorkspace = "";
         long hideHwnd = 0;
@@ -284,6 +459,10 @@ internal static class AgyPetWatcher
             else if (string.Equals(a, "--focus", StringComparison.OrdinalIgnoreCase))
             {
                 focusRequested = true;
+            }
+            else if (string.Equals(a, "--switch-conversation", StringComparison.OrdinalIgnoreCase))
+            {
+                switchConversation = true;
             }
             else if (string.Equals(a, "--focus-title-b64", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
             {
@@ -308,7 +487,7 @@ internal static class AgyPetWatcher
 
         if (focusRequested)
         {
-            return FocusAntigravity(focusTitle, focusWorkspace);
+            return FocusAntigravity(focusTitle, focusWorkspace, switchConversation);
         }
 
         if (hideHwnd != 0)

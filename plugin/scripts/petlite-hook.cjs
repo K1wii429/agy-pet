@@ -203,7 +203,8 @@ async function main() {
   if (kind === 'Stop') {
     event.stop = {
       reason: String(payload.terminationReason || 'NO_TOOL_CALL'),
-      fullyIdle: payload.fullyIdle !== false
+      // Protojson omits default `false` booleans, so only an explicit `true` means all background tasks are done
+      fullyIdle: payload.fullyIdle === true
     };
   }
 
