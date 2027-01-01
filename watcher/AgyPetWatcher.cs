@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -17,6 +18,16 @@ internal static class AgyPetWatcher
     private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_FRAMECHANGED = 0x0020;
+    private const int SW_RESTORE = 9;
+    private const uint GW_OWNER = 4;
+
+    private delegate bool EnumWindowsProc(IntPtr handle, IntPtr state);
+
+    private sealed class WindowEntry
+    {
+        public IntPtr Handle;
+        public string Title;
+    }
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
     private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
@@ -32,6 +43,188 @@ internal static class AgyPetWatcher
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr state);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr handle);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr handle);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr handle, uint command);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr handle, StringBuilder title, int length);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindowAsync(IntPtr handle, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr handle);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr handle);
+
+    private static string DecodeBase64Utf8(string raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return "";
+        try
+        {
+            return Encoding.UTF8.GetString(Convert.FromBase64String(raw));
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private static string TrimTaskTitle(string title)
+    {
+        if (string.IsNullOrEmpty(title)) return "";
+        return Regex.Replace(title, @"\s+[-\u2013\u2014|]\s+(Google )?Antigravity( IDE)?$", "", RegexOptions.IgnoreCase).Trim();
+    }
+
+    private static List<WindowEntry> ListAntigravityWindows()
+    {
+        HashSet<uint> owners = new HashSet<uint>();
+        foreach (string name in AntigravityProcessNames)
+        {
+            try
+            {
+                Process[] procs = Process.GetProcessesByName(name);
+                foreach (Process p in procs)
+                {
+                    try { owners.Add((uint)p.Id); } catch { }
+                    p.Dispose();
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        List<WindowEntry> windows = new List<WindowEntry>();
+        if (owners.Count == 0) return windows;
+
+        EnumWindows((handle, state) =>
+        {
+            uint pid;
+            GetWindowThreadProcessId(handle, out pid);
+            if (!owners.Contains(pid) || GetWindow(handle, GW_OWNER) != IntPtr.Zero ||
+                (!IsWindowVisible(handle) && !IsIconic(handle)))
+            {
+                return true;
+            }
+            StringBuilder title = new StringBuilder(1024);
+            if (GetWindowText(handle, title, title.Capacity) > 0)
+            {
+                windows.Add(new WindowEntry { Handle = handle, Title = title.ToString() });
+            }
+            return true;
+        }, IntPtr.Zero);
+
+        return windows;
+    }
+
+    private static bool WaitForForeground(IntPtr handle, int attempts, int intervalMs)
+    {
+        for (int attempt = 0; attempt < attempts; attempt++)
+        {
+            if (GetForegroundWindow() == handle && !IsIconic(handle)) return true;
+            if (attempt + 1 < attempts) Thread.Sleep(intervalMs);
+        }
+        return false;
+    }
+
+    private static bool ActivateWindow(IntPtr handle)
+    {
+        if (IsIconic(handle)) ShowWindowAsync(handle, SW_RESTORE);
+        SetForegroundWindow(handle);
+        if (WaitForForeground(handle, 2, 15)) return true;
+
+        uint pid;
+        uint currentThread = GetCurrentThreadId();
+        IntPtr fg = GetForegroundWindow();
+        uint foregroundThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out pid) : 0;
+        uint targetThread = GetWindowThreadProcessId(handle, out pid);
+        bool foregroundAttached = foregroundThread != 0 && foregroundThread != currentThread &&
+            AttachThreadInput(currentThread, foregroundThread, true);
+        bool targetAttached = targetThread != 0 && targetThread != currentThread &&
+            targetThread != foregroundThread && AttachThreadInput(currentThread, targetThread, true);
+        try
+        {
+            if (IsIconic(handle)) ShowWindowAsync(handle, SW_RESTORE);
+            BringWindowToTop(handle);
+            SetForegroundWindow(handle);
+            return WaitForForeground(handle, 6, 15);
+        }
+        finally
+        {
+            if (targetAttached) AttachThreadInput(currentThread, targetThread, false);
+            if (foregroundAttached) AttachThreadInput(currentThread, foregroundThread, false);
+        }
+    }
+
+    private static int FocusAntigravity(string rawTitle, string workspaceName)
+    {
+        List<WindowEntry> windows = ListAntigravityWindows();
+        if (windows.Count == 0) return 2;
+
+        string taskTitle = TrimTaskTitle(rawTitle);
+        WindowEntry selected = windows[0];
+        int bestScore = 0;
+        Regex workspaceRegex = !string.IsNullOrEmpty(workspaceName)
+            ? new Regex(@"(^|\s|[\\/])" + Regex.Escape(workspaceName) + @"($|\s|[\\/])", RegexOptions.IgnoreCase)
+            : null;
+
+        foreach (WindowEntry window in windows)
+        {
+            string title = TrimTaskTitle(window.Title);
+            int score = 0;
+            if (workspaceRegex != null && workspaceRegex.IsMatch(title))
+            {
+                score = 1;
+            }
+            if (!string.IsNullOrEmpty(taskTitle))
+            {
+                if (string.Equals(title, taskTitle, StringComparison.OrdinalIgnoreCase))
+                {
+                    score += 4;
+                }
+                else if (Regex.IsMatch(title, @"(?:\.{3}|\u2026)$"))
+                {
+                    string prefix = Regex.Replace(title, @"(?:\.{3}|\u2026)$", "").TrimEnd();
+                    if (prefix.Length >= 8 && taskTitle.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        score += 2;
+                    }
+                }
+            }
+            if (score > bestScore)
+            {
+                selected = window;
+                bestScore = score;
+            }
+        }
+
+        return ActivateWindow(selected.Handle) ? 0 : 3;
+    }
 
     private static long GetExStyle(IntPtr hWnd)
     {
@@ -76,6 +269,9 @@ internal static class AgyPetWatcher
     {
         string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
         bool stopRequested = false;
+        bool focusRequested = false;
+        string focusTitle = "";
+        string focusWorkspace = "";
         long hideHwnd = 0;
 
         for (int i = 0; i < args.Length; i++)
@@ -84,6 +280,20 @@ internal static class AgyPetWatcher
             if (string.Equals(a, "--stop", StringComparison.OrdinalIgnoreCase))
             {
                 stopRequested = true;
+            }
+            else if (string.Equals(a, "--focus", StringComparison.OrdinalIgnoreCase))
+            {
+                focusRequested = true;
+            }
+            else if (string.Equals(a, "--focus-title-b64", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            {
+                focusTitle = DecodeBase64Utf8(args[i + 1]);
+                i++;
+            }
+            else if (string.Equals(a, "--focus-workspace-b64", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            {
+                focusWorkspace = DecodeBase64Utf8(args[i + 1]);
+                i++;
             }
             else if (string.Equals(a, "--hide-taskbar", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
             {
@@ -94,6 +304,11 @@ internal static class AgyPetWatcher
             {
                 appDir = a.TrimEnd('\\', '/');
             }
+        }
+
+        if (focusRequested)
+        {
+            return FocusAntigravity(focusTitle, focusWorkspace);
         }
 
         if (hideHwnd != 0)

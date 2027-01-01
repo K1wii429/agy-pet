@@ -215,6 +215,7 @@ export function createGalleryWindow(): BrowserWindow {
     minHeight: 500,
     icon: getAppIcon(),
     title: 'Petdex 外观图库 · Antigravity 极简桌宠',
+    show: false,
     autoHideMenuBar: true,
     skipTaskbar: true,
     backgroundColor: '#0F1117',

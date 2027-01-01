@@ -1,10 +1,23 @@
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { app, shell } from 'electron';
 import type { ConversationFocusTarget } from '@core/types';
 
 const exec = promisify(execFile);
+
+function resolveWatcherExe(): string | null {
+  const candidates = [
+    path.join(app.getAppPath(), 'AgyPetWatcher.exe'),
+    path.resolve(__dirname, '../../AgyPetWatcher.exe'),
+    path.resolve(process.cwd(), 'AgyPetWatcher.exe')
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
 const focusScript = String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type @"
@@ -119,30 +132,53 @@ exit 3
 
 export async function focusAntigravityWindow(target?: ConversationFocusTarget): Promise<boolean> {
   if (process.platform === 'win32') {
-    const input = Buffer.from(JSON.stringify({
-      title: target?.title,
-      workspaceName: target?.workspace ? path.win32.basename(target.workspace) : undefined
-    }), 'utf8').toString('base64');
-    const script = "$target = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
-      input + "')) | ConvertFrom-Json\n" + focusScript;
-    const encoded = Buffer.from(script, 'utf16le').toString('base64');
-    const powershell = path.join(process.env.SystemRoot || 'C:\\Windows',
-      'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    try {
-      await exec(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
-        windowsHide: true,
-        timeout: 7_000
-      });
-      return true;
-    } catch {
-      // Launch via the registered executable so the client restores its existing view.
-      // Passing an empty deep link can navigate the client to a blank conversation.
-      try {
-        const application = await app.getApplicationInfoForProtocol('antigravity://');
-        return !(await shell.openPath(application.path));
-      } catch {
-        return false;
+    const title = target?.title?.trim() || '';
+    const workspaceName = target?.workspace ? path.win32.basename(target.workspace) : '';
+
+    // Fast path: invoke precompiled AgyPetWatcher.exe (~40ms) instead of spawning PowerShell + Add-Type (~4s).
+    const watcherExe = resolveWatcherExe();
+    if (watcherExe) {
+      const args = ['--focus'];
+      if (title) {
+        args.push('--focus-title-b64', Buffer.from(title, 'utf8').toString('base64'));
       }
+      if (workspaceName) {
+        args.push('--focus-workspace-b64', Buffer.from(workspaceName, 'utf8').toString('base64'));
+      }
+      try {
+        await exec(watcherExe, args, { windowsHide: true, timeout: 3_000 });
+        return true;
+      } catch {
+        // Fall through to protocol fallback below
+      }
+    } else {
+      const input = Buffer.from(JSON.stringify({
+        title: title || undefined,
+        workspaceName: workspaceName || undefined
+      }), 'utf8').toString('base64');
+      const script = "$target = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
+        input + "')) | ConvertFrom-Json\n" + focusScript;
+      const encoded = Buffer.from(script, 'utf16le').toString('base64');
+      const powershell = path.join(process.env.SystemRoot || 'C:\\Windows',
+        'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      try {
+        await exec(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+          windowsHide: true,
+          timeout: 7_000
+        });
+        return true;
+      } catch {
+        // Fall through to protocol fallback below
+      }
+    }
+
+    // Launch via the registered executable so the client restores its existing view.
+    // Passing an empty deep link can navigate the client to a blank conversation.
+    try {
+      const application = await app.getApplicationInfoForProtocol('antigravity://');
+      return !(await shell.openPath(application.path));
+    } catch {
+      return false;
     }
   }
   try {

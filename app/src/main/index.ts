@@ -154,19 +154,41 @@ async function refreshIngest(includeDb = true): Promise<void> {
 
 function openGalleryWindow(): void {
   if (galleryWindow && !galleryWindow.isDestroyed()) {
-    galleryWindow.show();
-    galleryWindow.focus();
+    void applyHiddenFromTaskbar(galleryWindow).finally(() => {
+      if (galleryWindow && !galleryWindow.isDestroyed()) {
+        galleryWindow.show();
+        galleryWindow.focus();
+      }
+    });
     return;
   }
-  galleryWindow = createGalleryWindow();
-  void applyHiddenFromTaskbar(galleryWindow);
-  galleryWindow.on('show', () => {
-    if (galleryWindow && !galleryWindow.isDestroyed()) {
-      void applyHiddenFromTaskbar(galleryWindow);
+  const win = createGalleryWindow();
+  galleryWindow = win;
+  let galleryShown = false;
+  const revealGallery = () => {
+    if (galleryShown || win.isDestroyed()) return;
+    galleryShown = true;
+    void applyHiddenFromTaskbar(win).finally(() => {
+      if (!win.isDestroyed()) {
+        win.setSkipTaskbar(true);
+        win.show();
+        win.focus();
+      }
+    });
+  };
+  win.once('ready-to-show', revealGallery);
+  win.webContents.once('did-finish-load', () => {
+    setTimeout(revealGallery, 400);
+  });
+  win.on('show', () => {
+    if (!win.isDestroyed()) {
+      void applyHiddenFromTaskbar(win);
     }
   });
-  galleryWindow.on('closed', () => {
-    galleryWindow = null;
+  win.on('closed', () => {
+    if (galleryWindow === win) {
+      galleryWindow = null;
+    }
   });
 }
 
@@ -572,6 +594,7 @@ if (!gotLock || process.argv.includes('--antigravity-auto-quit')) {
     petWindow = window;
 
     let petReadyToShow = false;
+    let petRevealTriggered = false;
     const showPetWhenReady = () => {
       if (
         petReadyToShow &&
@@ -584,16 +607,22 @@ if (!gotLock || process.argv.includes('--antigravity-auto-quit')) {
         window.showInactive();
       }
     };
+    const revealPet = () => {
+      if (petRevealTriggered || window.isDestroyed()) return;
+      petRevealTriggered = true;
+      petReadyToShow = true;
+      void applyHiddenFromTaskbar(window).finally(() => {
+        showPetWhenReady();
+      });
+    };
     window.on('show', () => {
       if (!window.isDestroyed()) {
         void applyHiddenFromTaskbar(window);
       }
     });
-    window.once('ready-to-show', () => {
-      petReadyToShow = true;
-      void applyHiddenFromTaskbar(window).finally(() => {
-        showPetWhenReady();
-      });
+    window.once('ready-to-show', revealPet);
+    window.webContents.once('did-finish-load', () => {
+      setTimeout(revealPet, 500);
     });
 
     const handleDisplayChange = () => {

@@ -30,10 +30,43 @@ if (-not $SkipBuild -and -not (Test-Path $MainEntry)) {
   }
 }
 
+# 1b. Ensure Electron runtime binary is downloaded (Electron 45+ does not run postinstall automatically)
+$ElectronExe = Join-Path $AppDir 'node_modules\electron\dist\electron.exe'
+$ElectronInstall = Join-Path $AppDir 'node_modules\electron\install.js'
+if (-not (Test-Path $ElectronExe)) {
+  if (-not (Test-Path $ElectronInstall)) {
+    Push-Location $AppDir
+    try {
+      npm install
+    } finally {
+      Pop-Location
+    }
+  }
+  if (Test-Path $ElectronInstall) {
+    Write-Host '[agy-pet] Downloading Electron runtime...' -ForegroundColor Cyan
+    Push-Location $AppDir
+    try {
+      node $ElectronInstall
+      if ($LASTEXITCODE -ne 0) {
+        throw "Failed to download Electron runtime (exit code $LASTEXITCODE)."
+      }
+    } finally {
+      Pop-Location
+    }
+  }
+}
+
 # 2. Stop existing watcher cleanly before recompiling
 if (Test-Path $WatcherExe) {
   & $WatcherExe --stop 2>$null
   Start-Sleep -Milliseconds 400
+}
+Get-Process -Name 'AgyPetWatcher' -ErrorAction SilentlyContinue | ForEach-Object {
+  $_.WaitForExit(1500) | Out-Null
+  if (-not $_.HasExited) {
+    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+    $_.WaitForExit(1500) | Out-Null
+  }
 }
 
 # 3. Compile lightweight Windows watcher with built-in .NET 4 csc.exe
